@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from 'react-router-dom';
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Plus, Search } from "lucide-react";
@@ -34,6 +35,7 @@ import RescheduleModal from "../components/students/RescheduleModal";
 export default function Students() {
   const { workspaceRole, activeWorkspaceId, userId, accountType } = useAuth();
   const canManageFinancials = workspaceRole === 'owner';
+  const [searchParams, setSearchParams] = useSearchParams();
   const [showForm, setShowForm] = useState(false);
   const [editingStudent, setEditingStudent] = useState(null);
   const [selectedStudentForFees, setSelectedStudentForFees] = useState(null);
@@ -49,6 +51,11 @@ export default function Students() {
     queryFn: () => studentService.list('-created_date'),
   });
 
+  const { data: lessons = [] } = useQuery({
+    queryKey: ['lessons'],
+    queryFn: () => lessonService.list('-date'),
+  });
+
   const { data: appSettings = [] } = useQuery({
     queryKey: ['appSettings'],
     queryFn: () => appSettingsService.list(),
@@ -59,6 +66,18 @@ export default function Students() {
     queryFn: () => automationService.listAssignableMembers(),
     enabled: Boolean(activeWorkspaceId),
   });
+
+  useEffect(() => {
+    const studentId = searchParams.get('studentId');
+    if (!canManageFinancials || !studentId || isLoading) return;
+
+    const student = students.find((item) => item.id === studentId);
+    if (student) {
+      setSelectedStudentForFees(student);
+    } else {
+      toast.error('Não foi possível encontrar esse aluno neste workspace.');
+    }
+  }, [canManageFinancials, isLoading, searchParams, students]);
 
   const studioAvailabilityQuery = useQuery({
     queryKey: ['studioAvailability', activeWorkspaceId],
@@ -556,13 +575,26 @@ export default function Students() {
     return firstValue.localeCompare(secondValue, 'pt-BR', { sensitivity: 'base', numeric: true });
   });
 
+  const closeStudentFees = () => {
+    setSelectedStudentForFees(null);
+    setPreviewReceipt(null);
+    if (searchParams.has('studentId')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('studentId');
+      nextParams.delete('weekStart');
+      setSearchParams(nextParams, { replace: true });
+    }
+  };
+
   if (selectedStudentForFees) {
     return (
       <div className="relative">
         {selectedStudentForFees.payment_type === 'weekly' ? (
           <StudentWeeklyFeesView
             student={selectedStudentForFees}
-            onBack={() => { setSelectedStudentForFees(null); setPreviewReceipt(null); }}
+            lessons={lessons}
+            focusWeekStart={searchParams.get('weekStart')}
+            onBack={closeStudentFees}
             onPay={(week, paymentInfo) => handleRegisterWeeklyPayment(selectedStudentForFees, week, paymentInfo)}
             onDeletePayment={(week) => handleDeleteWeeklyPayment(selectedStudentForFees, week)}
             onGenerateReceipt={(week) => handleGenerateWeeklyReceipt(selectedStudentForFees, week)}
@@ -570,7 +602,7 @@ export default function Students() {
         ) : (
           <StudentMonthlyFeesView
             student={selectedStudentForFees}
-            onBack={() => { setSelectedStudentForFees(null); setPreviewReceipt(null); }}
+            onBack={closeStudentFees}
             onPay={(monthNumber, paymentInfo) => handlePayMonth(selectedStudentForFees, monthNumber, paymentInfo)}
             onDeletePayment={(monthNumber) => handleDeletePayment(selectedStudentForFees, monthNumber)}
             onGenerateReceipt={(monthNumber) => handleGenerateReceipt(selectedStudentForFees, monthNumber)}

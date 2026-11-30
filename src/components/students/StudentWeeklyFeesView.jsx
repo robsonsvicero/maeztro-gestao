@@ -1,20 +1,29 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ArrowLeft, CheckCircle2, ReceiptText, FileText, Trash2 } from 'lucide-react';
-import { buildWeeklyPaymentWeeks } from '@/utils/paymentUtils';
+import { buildWeeklyPaymentWeeksForStudent } from '@/utils/paymentUtils';
+import { getLocalDateString } from '@/utils/dateUtils';
 
 const formatWeek = (date) => date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 
-export default function StudentWeeklyFeesView({ student, onBack, onPay, onDeletePayment, onGenerateReceipt }) {
+export default function StudentWeeklyFeesView({
+  student,
+  lessons,
+  focusWeekStart,
+  onBack,
+  onPay,
+  onDeletePayment,
+  onGenerateReceipt,
+}) {
   const [selectedWeek, setSelectedWeek] = useState(null);
   const [generateReceiptAfterPay, setGenerateReceiptAfterPay] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState('pix');
-  const [weeks, setWeeks] = useState([]);
-
-  useEffect(() => {
-    setWeeks(buildWeeklyPaymentWeeks(student.created_date, new Date(), 12, student.lesson_day));
-  }, [student.created_date, student.lesson_day]);
+  const weeks = buildWeeklyPaymentWeeksForStudent(student, lessons, new Date());
+  const focusedWeek = weeks.find((week) => week.weekStart === focusWeekStart);
+  const displayedWeeks = focusedWeek
+    ? [focusedWeek, ...weeks.filter((week) => week.weekStart !== focusWeekStart)]
+    : weeks;
 
   const paymentHistory = Array.isArray(student.payment_history) ? student.payment_history : [];
   const openPaymentModal = (week) => {
@@ -40,15 +49,28 @@ export default function StudentWeeklyFeesView({ student, onBack, onPay, onDelete
         <p className="mt-2 text-blue-100">Valor por aula: R$ {Number(student.weekly_payment || 0).toFixed(2)}</p>
       </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {weeks.map((week) => {
+        {displayedWeeks.map((week) => {
           const isPaid = paymentHistory.some((entry) => (
             entry?.period === 'week' && entry?.week_start === week.weekStart && entry?.status === 'paid'
           ));
+          const isOverdue = week.weekEnd < getLocalDateString();
+          const isFocused = week.weekStart === focusWeekStart;
           return (
-            <Card key={week.weekStart} className="p-4 shadow-sm">
+            <Card
+              key={week.weekStart}
+              className={`p-4 shadow-sm ${isFocused ? 'border-blue-500 ring-2 ring-blue-200 dark:ring-blue-900' : ''}`}
+            >
               <div className="mb-4 flex items-center justify-between gap-3">
                 <div><p className="text-lg font-semibold">Semana</p><p className="text-xs text-slate-500">{formatWeek(week.weekStartDate)} a {formatWeek(new Date(`${week.weekEnd}T00:00:00`))}</p></div>
-                {isPaid ? <span className="rounded-full bg-green-100 px-2 py-1 text-[10px] font-semibold uppercase text-green-700">Pago</span> : <span className="rounded-full bg-orange-100 px-2 py-1 text-[10px] font-semibold uppercase text-orange-700">Aberto</span>}
+                {isPaid ? (
+                  <span className="rounded-full bg-green-100 px-2 py-1 text-[10px] font-semibold uppercase text-green-700">Pago</span>
+                ) : (
+                  <span className={`rounded-full px-2 py-1 text-[10px] font-semibold uppercase ${
+                    isOverdue ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'
+                  }`}>
+                    {isOverdue ? 'Vencido' : 'Aberto'}
+                  </span>
+                )}
               </div>
               {isPaid ? (
                 <div className="flex flex-col gap-2">

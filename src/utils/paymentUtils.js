@@ -84,6 +84,55 @@ export const buildWeeklyPaymentWeeks = (createdDate, referenceDate = new Date(),
   });
 };
 
+export const buildWeeklyPaymentWeeksForStudent = (student, lessons = [], referenceDate = new Date(), count = 12) => {
+  const currentWeekStart = getWeekStartKey(referenceDate);
+  const upcomingWeeks = buildWeeklyPaymentWeeks(
+    student.created_date,
+    referenceDate,
+    count,
+    student.lesson_day,
+  );
+  const lessonsByWeek = new Map();
+  const canceledLessonStatuses = new Set(['canceled', 'cancelled']);
+
+  for (const lesson of lessons) {
+    if (lesson.student_id !== student.id || canceledLessonStatuses.has(lesson.status)) continue;
+
+    const lessonDate = lesson.date || lesson.lesson_date;
+    const weekStart = getWeekStartKey(lessonDate);
+    if (!weekStart || weekStart >= currentWeekStart) continue;
+
+    const weekLessons = lessonsByWeek.get(weekStart) || [];
+    weekLessons.push(lesson);
+    lessonsByWeek.set(weekStart, weekLessons);
+  }
+
+  const paymentHistory = Array.isArray(student.payment_history) ? student.payment_history : [];
+  const overdueWeeks = [];
+
+  for (const [weekStart, weekLessons] of lessonsByWeek) {
+    const historyEntries = paymentHistory.filter((entry) => (
+      entry?.period === 'week' && entry?.week_start === weekStart
+    ));
+    if (historyEntries.some((entry) => ['paid', 'canceled'].includes(entry?.status))) continue;
+    if (weekLessons.some((lesson) => lesson.payment_status === 'paid')) continue;
+    if (weekLessons.every((lesson) => lesson.payment_status === 'canceled')) continue;
+
+    const weekStartDate = parseLocalDate(weekStart);
+    const weekEndDate = new Date(weekStartDate);
+    weekEndDate.setDate(weekEndDate.getDate() + 6);
+
+    overdueWeeks.push({
+      weekStart,
+      weekEnd: getLocalDateString(weekEndDate),
+      weekStartDate,
+    });
+  }
+
+  return [...overdueWeeks, ...upcomingWeeks]
+    .sort((left, right) => left.weekStart.localeCompare(right.weekStart));
+};
+
 const getPaymentAmount = (entry, fallbackAmount) => {
   if (entry?.amount !== null && entry?.amount !== undefined && entry.amount !== '') {
     const amount = Number(entry.amount);

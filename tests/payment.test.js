@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   buildWeeklyPaymentWeeks,
+  buildWeeklyPaymentWeeksForStudent,
   getMonthlyPaymentAmount,
   getLessonPaymentStatus,
   getNextPaymentDate,
@@ -51,6 +52,37 @@ test('weekly payment view starts with the first lesson week for a Saturday enrol
   const weeks = buildWeeklyPaymentWeeks('2026-11-14', enrollmentDate, 2, 'segunda-feira');
 
   assert.deepEqual(weeks.map((week) => week.weekStart), ['2026-11-16', '2026-11-23']);
+});
+
+test('weekly payment view includes unpaid historical lesson weeks but excludes settled or canceled weeks', () => {
+  const student = {
+    id: 'student-1',
+    created_date: '2026-01-01',
+    payment_type: 'weekly',
+    weekly_payment: 150,
+    payment_history: [
+      { period: 'week', week_start: '2026-11-09', status: 'paid' },
+    ],
+  };
+  const lessons = [
+    { student_id: 'student-1', date: '2026-11-04', status: 'scheduled', payment_status: 'paid' },
+    { student_id: 'student-1', date: '2026-11-11', status: 'scheduled' },
+    { student_id: 'student-1', date: '2026-11-18', status: 'scheduled' },
+    { student_id: 'student-1', date: '2026-11-25', status: 'canceled' },
+    { student_id: 'another-student', date: '2026-11-18', status: 'scheduled' },
+  ];
+
+  const weeks = buildWeeklyPaymentWeeksForStudent(
+    student,
+    lessons,
+    new Date('2026-11-30T12:00:00'),
+    2,
+  );
+
+  assert.deepEqual(
+    weeks.map((week) => week.weekStart),
+    ['2026-11-16', '2026-11-30', '2026-12-07'],
+  );
 });
 
 test('weekly lesson payment status distinguishes paid and overdue weeks', () => {

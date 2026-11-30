@@ -76,7 +76,7 @@ function SummaryMeasure({ label, value, detail, icon: Icon }) {
   );
 }
 
-function InsightRow({ title, detail, status, href }) {
+function InsightRow({ title, detail, status, href, to }) {
   return (
     <li className="flex flex-col gap-2 border-b border-slate-100 py-3 last:border-0 dark:border-[#203a54] sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
@@ -85,9 +85,9 @@ function InsightRow({ title, detail, status, href }) {
       </div>
       <div className="flex shrink-0 items-center gap-3">
         {status && <span className="text-sm font-medium text-slate-700 dark:text-sky-100">{status}</span>}
-        {href && (
+        {(to || href) && (
           <Link
-            to={createPageUrl(href)}
+            to={to || createPageUrl(href)}
             className="text-sm font-medium text-[#094C7E] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-sky-300"
           >
             Abrir
@@ -99,7 +99,8 @@ function InsightRow({ title, detail, status, href }) {
 }
 
 export default function Dashboard() {
-  const { activeWorkspaceId, accountType } = useAuth();
+  const { activeWorkspaceId, accountType, workspaceRole } = useAuth();
+  const canManageFinancials = workspaceRole === 'owner';
   const queryClient = useQueryClient();
   const [now, setNow] = useState(() => new Date());
   const currentMonth = now;
@@ -225,6 +226,11 @@ export default function Dashboard() {
   );
   const overdueCharges = intelligence.pendingCharges.filter((charge) => charge.status === 'overdue');
   const overdueChargeAmount = overdueCharges.reduce((total, charge) => total + charge.amount, 0);
+  const getChargeStudentUrl = (charge) => {
+    const params = new URLSearchParams({ studentId: charge.studentId });
+    if (charge.weekStart) params.set('weekStart', charge.weekStart);
+    return `${createPageUrl('Students')}?${params.toString()}`;
+  };
 
   const attentionItems = [
     ...intelligence.pendingCharges
@@ -241,6 +247,7 @@ export default function Dashboard() {
           : `${charge.label} · ${charge.status === 'overdue' ? `em atraso desde ${displayDate(charge.date)}` : 'vence hoje'}`,
         status: currency(charge.amount),
         href: 'Students',
+        to: canManageFinancials ? getChargeStudentUrl(charge) : undefined,
         priority: charge.status === 'overdue' ? 0 : 1,
       })),
     ...intelligence.followUpsDue.map((lead) => ({
@@ -389,7 +396,7 @@ export default function Dashboard() {
               ) : (
                 <ul>
                   {attentionItems.slice(0, 7).map((item) => (
-                    <InsightRow key={item.key} title={item.title} detail={item.detail} status={item.status} href={item.href} />
+                    <InsightRow key={item.key} title={item.title} detail={item.detail} status={item.status} href={item.href} to={item.to} />
                   ))}
                 </ul>
               )}
@@ -417,6 +424,7 @@ export default function Dashboard() {
                       detail={`${charge.label} · vencida desde ${displayDate(charge.weekEnd || charge.date)}`}
                       status={currency(charge.amount)}
                       href="Students"
+                      to={canManageFinancials ? getChargeStudentUrl(charge) : undefined}
                     />
                   ))}
                 </ul>
@@ -443,6 +451,7 @@ export default function Dashboard() {
                       detail={`${charge.label} · ${charge.weekStart ? `semana de ${displayDate(charge.weekStart)}` : displayDate(charge.date)}`}
                       status={currency(charge.amount)}
                       href="Students"
+                      to={canManageFinancials ? getChargeStudentUrl(charge) : undefined}
                     />
                   ))}
                 </ul>
