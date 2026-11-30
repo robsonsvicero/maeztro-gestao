@@ -44,6 +44,47 @@ Deno.serve(async (request) => {
   try { body = await request.json(); } catch { /* empty body lists licenses */ }
   const now = new Date().toISOString();
 
+  if (body.action === 'resend_invite') {
+    if (!body.entitlementId) return reply(400, { error: 'Licença obrigatória.' });
+    if (!anonKey) return reply(500, { error: 'Configuração de autenticação indisponível.' });
+
+    const { data: entitlement, error: entitlementLookupError } = await admin
+      .from('entitlements')
+      .select('auth_user_id, access_type, provider, status, access_starts_at, access_ends_at')
+      .eq('id', body.entitlementId)
+      .maybeSingle();
+    if (entitlementLookupError) return reply(500, { error: 'Não foi possível verificar a licença.' });
+    if (!entitlement || entitlement.provider !== 'internal' || entitlement.access_type !== 'lifetime'
+      || !entitlement.auth_user_id) {
+      return reply(404, { error: 'Licença interna elegível não encontrada.' });
+    }
+
+    const currentTime = Date.now();
+    const startsAt = entitlement.access_starts_at ? new Date(entitlement.access_starts_at).getTime() : null;
+    const endsAt = entitlement.access_ends_at ? new Date(entitlement.access_ends_at).getTime() : null;
+    if (entitlement.status !== 'active' || (startsAt !== null && startsAt > currentTime)
+      || (endsAt !== null && endsAt <= currentTime)) {
+      return reply(409, { error: 'Só é possível reenviar o convite de uma licença ativa.' });
+    }
+
+    const { data: targetUserData, error: targetUserError } = await admin.auth.admin.getUserById(entitlement.auth_user_id);
+    if (targetUserError) return reply(500, { error: 'Não foi possível verificar o primeiro acesso.' });
+    const targetUser = targetUserData.user;
+    if (!targetUser?.email) return reply(404, { error: 'Conta associada à licença não encontrada.' });
+    if (targetUser.last_sign_in_at) return reply(409, { error: 'O primeiro acesso desta conta já foi concluído.' });
+
+    const appUrl = Deno.env.get('APP_URL')?.replace(/\/$/, '');
+    const recoveryClient = createClient(url, anonKey, { auth: { persistSession: false } });
+    const { error: recoveryError } = await recoveryClient.auth.resetPasswordForEmail(targetUser.email, {
+      redirectTo: appUrl ? `${appUrl}/definir-senha` : undefined,
+    });
+    if (recoveryError) {
+      return reply(502, { error: 'Não foi possível enviar o link. Verifique o SMTP e o limite de envio do Supabase.' });
+    }
+
+    return reply(200, { ok: true });
+  }
+
   if (body.action === 'create_license') {
     const email = body.email?.trim().toLowerCase();
     if (!email) return reply(400, { error: 'E-mail é obrigatório.' });

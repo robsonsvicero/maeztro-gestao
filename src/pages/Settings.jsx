@@ -10,7 +10,6 @@ import { profileService } from "@/modules/auth/services/profileService";
 import { availabilityService } from "@/modules/availability/services/availabilityService";
 import { appSettingsService } from "@/modules/settings/services/settingsService";
 import { storageService } from "@/modules/shared/services/storageService";
-import { getSubscriptionPlans, isGooglePlayBillingAvailable, openSubscriptionManagement, purchaseSubscription } from "@/services/billing/googlePlayBilling";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -56,10 +55,6 @@ export default function Settings() {
   const isMemberSettings = isStudioMember(workspaceRole, accountType, isAdmin);
   const isStudioTeacher = accountType === 'studio' && workspaceRole === 'teacher' && !isAdmin;
   const [uploading, setUploading] = useState(false);
-  const [subscriptionPlans, setSubscriptionPlans] = useState([]);
-  const [billingAvailable, setBillingAvailable] = useState(false);
-  const [billingMessage, setBillingMessage] = useState('');
-  const [purchasingPlan, setPurchasingPlan] = useState(null);
   const [isKiwifyCancelDialogOpen, setIsKiwifyCancelDialogOpen] = useState(false);
   const [legalConsent, setLegalConsent] = useState(null);
   const { data: settings = [], isLoading: _isLoading } = useQuery({
@@ -120,49 +115,8 @@ export default function Settings() {
     }
   }, [settings]);
 
-  useEffect(() => {
-    let mounted = true;
-    const loadSubscriptionPlans = async () => {
-      try {
-        if (isMemberSettings) return;
-        if (!(await isGooglePlayBillingAvailable())) return;
-        const plans = await getSubscriptionPlans();
-        if (mounted) {
-          setSubscriptionPlans(plans);
-          setBillingAvailable(true);
-        }
-      } catch (error) {
-        if (mounted) setBillingMessage(error.message || 'Não foi possível carregar os planos.');
-      }
-    };
-    loadSubscriptionPlans();
-    return () => { mounted = false; };
-  }, [isMemberSettings]);
-
-  const buySubscriptionPlan = async (plan) => {
-    setPurchasingPlan(plan.identifier);
-    setBillingMessage('');
-    try {
-      await purchaseSubscription(plan);
-      window.location.reload();
-    } catch (error) {
-      setBillingMessage(error.message || 'Não foi possível iniciar a assinatura.');
-    } finally {
-      setPurchasingPlan(null);
-    }
-  };
-
   const buyKiwifyPlan = (planId) => {
     window.location.assign(KIWIFY_CHECKOUTS[planId]);
-  };
-
-  const cancelSubscription = async () => {
-    setBillingMessage('');
-    try {
-      await openSubscriptionManagement();
-    } catch (error) {
-      setBillingMessage(error.message || 'Não foi possível abrir o gerenciamento da assinatura.');
-    }
   };
 
   const cancelKiwifySubscription = () => {
@@ -184,7 +138,9 @@ export default function Settings() {
       ? 'Seu acesso não possui data de expiração.'
       : accessType === 'subscription'
         ? accessProvider === 'kiwify' ? 'Sua assinatura é gerenciada pela Kiwify.' : 'Sua assinatura é gerenciada pelo Google Play.'
-        : 'Escolha um plano para continuar usando todos os recursos.';
+        : isAndroidApp
+          ? 'A conta precisa ter uma licença ativa para usar o aplicativo.'
+          : 'Escolha um plano para continuar usando todos os recursos.';
 
   const handleLogoUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -539,11 +495,10 @@ export default function Settings() {
                   </span>
                 )}
               </div>
-              {accessType === 'subscription' && accessProvider === 'google_play' && (
-                <Button type="button" variant="outline" className="mt-4 border-red-200 text-red-700 hover:bg-red-50" onClick={cancelSubscription}>
-                  <XCircle className="h-4 w-4" />
-                  Cancelar assinatura
-                </Button>
+              {accessType === 'subscription' && accessProvider === 'google_play' && isAndroidApp && (
+                <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">
+                  Esta assinatura é gerenciada na Google Play Store.
+                </p>
               )}
               {accessType === 'subscription' && accessProvider === 'kiwify' && (
                 <Button type="button" variant="outline" className="mt-4 border-red-200 text-red-700 hover:bg-red-50" onClick={cancelKiwifySubscription}>
@@ -553,31 +508,29 @@ export default function Settings() {
               )}
             </div>
 
-            <div>
-              <h3 className="text-lg font-semibold">Opções de plano</h3>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Escolha entre o plano mensal ou anual.</p>
-            </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              {[
-                { id: 'monthly', name: 'Plano Mensal', price: 'R$ 29,90', period: '/mês' },
-                { id: 'annual', name: 'Plano Anual', price: 'R$ 274,90', period: '/ano' },
-              ].map((option) => {
-                const availablePlan = subscriptionPlans.find((plan) => plan.identifier === option.id);
-                const usesKiwifyCheckout = !isAndroidApp;
-                const isUnavailable = usesKiwifyCheckout ? false : !billingAvailable || !availablePlan || purchasingPlan !== null;
-                return (
-                  <div key={option.id} className="rounded-lg border border-slate-200 p-4 dark:border-slate-700">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{option.id === 'annual' ? 'Melhor custo-benefício' : 'Cobrança recorrente'}</p>
-                    <h3 className="mt-2 text-lg font-bold">{option.name}</h3>
-                    <p className="mt-3 text-2xl font-bold">{option.price} <span className="text-sm font-normal text-slate-500">{option.period}</span></p>
-                    <Button type="button" className="mt-4 w-full bg-[#094C7E] text-white hover:bg-[#073B60]" disabled={isUnavailable} onClick={() => usesKiwifyCheckout ? buyKiwifyPlan(option.id) : buySubscriptionPlan(availablePlan)}>
-                      {purchasingPlan === option.id ? 'Abrindo...' : 'Quero este plano'}
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-            {billingMessage && <p className="text-sm text-amber-700 dark:text-amber-300">{billingMessage}</p>}
+            {!isAndroidApp && (
+              <>
+                <div>
+                  <h3 className="text-lg font-semibold">Opções de plano</h3>
+                  <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Escolha entre o plano mensal ou anual.</p>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  {[
+                    { id: 'monthly', name: 'Plano Mensal', price: 'R$ 29,90', period: '/mês' },
+                    { id: 'annual', name: 'Plano Anual', price: 'R$ 274,90', period: '/ano' },
+                  ].map((option) => (
+                    <div key={option.id} className="rounded-lg border border-slate-200 p-4 dark:border-slate-700">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{option.id === 'annual' ? 'Melhor custo-benefício' : 'Cobrança recorrente'}</p>
+                      <h3 className="mt-2 text-lg font-bold">{option.name}</h3>
+                      <p className="mt-3 text-2xl font-bold">{option.price} <span className="text-sm font-normal text-slate-500">{option.period}</span></p>
+                      <Button type="button" className="mt-4 w-full bg-[#094C7E] text-white hover:bg-[#073B60]" onClick={() => buyKiwifyPlan(option.id)}>
+                        Quero este plano
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </CardContent>
         </Card>}
 

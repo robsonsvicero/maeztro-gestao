@@ -1,4 +1,5 @@
 import './App.css'
+import { Capacitor } from '@capacitor/core';
 import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
@@ -22,6 +23,7 @@ import PushNotificationNavigation from '@/lib/PushNotificationNavigation';
 const { Pages, Layout, mainPage } = pagesConfig;
 const mainPageKey = mainPage ?? Object.keys(Pages)[0];
 const MainPage = mainPageKey ? Pages[mainPageKey] : <></>;
+const isAndroidApp = Capacitor.getPlatform() === 'android';
 const AppLoadingScreen = () => (
   <div className="min-h-screen bg-slate-50 p-4 dark:bg-slate-900 md:p-6">
     <div className="mx-auto flex max-w-7xl gap-6">
@@ -99,10 +101,9 @@ const AuthenticatedApp = () => {
   const isPublicHome = location.pathname === '/';
   const isWorkspaceInvite = location.pathname === '/workspace-invite';
 
-  // The landing page must be visible without waiting for or requiring a session.
-  // Authenticated visitors are handled normally once the session is known.
+  // Keep the web landing page available while auth initializes; Android opens at login.
   if (isPublicHome && isLoadingAuth) {
-    return <PublicHome />;
+    return isAndroidApp ? <AppAccessLoadingScreen /> : <PublicHome />;
   }
 
   if (isLoadingPublicSettings || isLoadingAuth || (isAuthenticated && isLoadingWorkspaces && !isWorkspaceInvite)) {
@@ -142,7 +143,7 @@ const AuthenticatedApp = () => {
       <Route path="/termos-de-uso" element={<TermsOfUse />} />
       <Route path="/politica-de-privacidade" element={<PrivacyPolicy />} />
       <Route path="/login" element={<Pages.Login />} />
-      <Route path="/teste-gratis" element={<Pages.FreeTrial />} />
+      <Route path="/teste-gratis" element={isAndroidApp ? <Navigate to="/login" replace /> : <Pages.FreeTrial />} />
       <Route path="/definir-senha" element={<Pages.SetPassword />} />
       <Route path="/primeiro-acesso" element={<Pages.FirstAccess />} />
       <Route path="/workspace-invite" element={<WorkspaceInvite />} />
@@ -153,7 +154,7 @@ const AuthenticatedApp = () => {
           : <Navigate to={createPageUrl('Dashboard')} replace />
       } />
       <Route path="/" element={
-        !isAuthenticated ? <PublicHome /> : isAdmin ? (
+        !isAuthenticated ? (isAndroidApp ? <Navigate to="/login" replace /> : <PublicHome />) : isAdmin ? (
           <LayoutWrapper currentPageName={mainPageKey}>
             <MainPage />
           </LayoutWrapper>

@@ -6,7 +6,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { CheckCircle2, Download, FileText, Plus, RefreshCw, Save, ShieldAlert, X } from 'lucide-react';
+import { CheckCircle2, Download, FileText, Mail, Plus, RefreshCw, Save, ShieldAlert, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 const formatDate = (value) => value ? new Date(value).toLocaleString('pt-BR') : 'Vitalícia';
@@ -85,6 +85,11 @@ export default function AdminLicenses() {
       toast.success('Tipo de conta atualizado.');
     },
     onError: (mutationError) => toast.error(mutationError.message || 'Não foi possível alterar o tipo de conta.'),
+  });
+  const resendInvite = useMutation({
+    mutationFn: (entitlementId) => invokeAdmin({ action: 'resend_invite', entitlementId }),
+    onSuccess: () => toast.success('Link de definição de senha enviado.'),
+    onError: (mutationError) => toast.error(mutationError.message || 'Não foi possível reenviar o convite.'),
   });
   const editFor = (entitlement) => edits[entitlement.id] ?? { status: entitlement.status, expiresOn: inputDate(entitlement.access_ends_at) };
   const changeEdit = (entitlement, change) => setEdits((previous) => ({
@@ -172,7 +177,14 @@ export default function AdminLicenses() {
     <Card className="w-full p-4"><h2 className="mb-4 text-lg font-semibold">Usuários e licenças</h2>{isLoading ? <p className="text-slate-500">Carregando...</p> : <div className="overflow-x-auto"><table className="min-w-[1400px] w-full text-left text-sm"><thead className="border-y bg-slate-50 text-slate-600 dark:bg-slate-900/40"><tr><th className="p-3">Usuário</th><th className="p-3">Plano</th><th className="p-3">Status de acesso</th><th className="p-3">Validade</th><th className="p-3">Conta</th><th className="p-3">1º acesso</th><th className="p-3">Aceite dos termos</th><th className="p-3 text-right">Salvar</th></tr></thead><tbody>
       {data?.customers?.flatMap((customer) => (customer.entitlements?.length ? customer.entitlements : [null]).map((entitlement) => {
         const edit = entitlement ? editFor(entitlement) : null;
-        return <tr key={entitlement?.id ?? customer.id} className="border-b"><td className="p-3"><p className="font-medium">{customer.name || 'Sem nome'}</p><p className="text-xs text-slate-500">{customer.email}</p></td><td className="p-3">{entitlement ? accessTypeLabel(entitlement.access_type, entitlement.base_plan_id) : '—'}</td><td className="p-3">{entitlement ? <select className="h-9 rounded-md border border-input bg-transparent px-2" value={edit.status} onChange={(event) => changeEdit(entitlement, { status: event.target.value })}>{statuses.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select> : 'Sem licença'}</td><td className="p-3">{entitlement ? <div className="space-y-1"><Input aria-label="Data de validade; deixe vazio para licença vitalícia" className="w-40" type="date" value={edit.expiresOn} onChange={(event) => changeEdit(entitlement, { expiresOn: event.target.value })} /><p className="text-xs text-slate-500">Atual: {formatDate(entitlement.access_ends_at)}</p></div> : '—'}</td><td className="p-3"><span className="text-emerald-700">Vinculada</span></td><td className="p-3">{customer.first_access_completed ? <div><Badge className="bg-emerald-100 text-emerald-800">Concluído</Badge><p className="mt-1 text-xs text-slate-500">{formatDate(customer.first_access_at)}</p></div> : <Badge className="bg-amber-100 text-amber-800">Pendente</Badge>}</td><td className="p-3">{customer.legal_documents_accepted_at ? <div><Badge className="bg-emerald-100 text-emerald-800">Aceito</Badge><p className="mt-1 text-xs text-slate-500">{formatDate(customer.legal_documents_accepted_at)}</p><p className="text-xs text-slate-400">v{customer.legal_documents_version}</p></div> : <Badge className="bg-amber-100 text-amber-800">Pendente</Badge>}</td><td className="p-3 text-right">{entitlement && <Button size="sm" variant="outline" disabled={updateLicense.isPending} onClick={() => updateLicense.mutate({ entitlementId: entitlement.id, ...edit })}><Save className="mr-1 h-4 w-4" />Salvar</Button>}</td></tr>;
+        const canResendInvite = !customer.first_access_completed
+          && entitlement?.auth_user_id === customer.auth_user_id
+          && entitlement?.access_type === 'lifetime'
+          && entitlement?.provider === 'internal'
+          && entitlement?.status === 'active'
+          && (!entitlement.access_starts_at || new Date(entitlement.access_starts_at).getTime() <= Date.now())
+          && (!entitlement.access_ends_at || new Date(entitlement.access_ends_at).getTime() > Date.now());
+        return <tr key={entitlement?.id ?? customer.id} className="border-b"><td className="p-3"><p className="font-medium">{customer.name || 'Sem nome'}</p><p className="text-xs text-slate-500">{customer.email}</p></td><td className="p-3">{entitlement ? accessTypeLabel(entitlement.access_type, entitlement.base_plan_id) : '—'}</td><td className="p-3">{entitlement ? <select className="h-9 rounded-md border border-input bg-transparent px-2" value={edit.status} onChange={(event) => changeEdit(entitlement, { status: event.target.value })}>{statuses.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select> : 'Sem licença'}</td><td className="p-3">{entitlement ? <div className="space-y-1"><Input aria-label="Data de validade; deixe vazio para licença vitalícia" className="w-40" type="date" value={edit.expiresOn} onChange={(event) => changeEdit(entitlement, { expiresOn: event.target.value })} /><p className="text-xs text-slate-500">Atual: {formatDate(entitlement.access_ends_at)}</p></div> : '—'}</td><td className="p-3"><span className="text-emerald-700">Vinculada</span></td><td className="p-3">{customer.first_access_completed ? <div><Badge className="bg-emerald-100 text-emerald-800">Concluído</Badge><p className="mt-1 text-xs text-slate-500">{formatDate(customer.first_access_at)}</p></div> : <div className="space-y-2"><Badge className="bg-amber-100 text-amber-800">Pendente</Badge>{canResendInvite && <Button size="sm" variant="outline" disabled={resendInvite.isPending} onClick={() => resendInvite.mutate(entitlement.id)}><Mail className="mr-1 h-4 w-4" />{resendInvite.isPending && resendInvite.variables === entitlement.id ? 'Enviando...' : 'Reenviar convite'}</Button>}</div>}</td><td className="p-3">{customer.legal_documents_accepted_at ? <div><Badge className="bg-emerald-100 text-emerald-800">Aceito</Badge><p className="mt-1 text-xs text-slate-500">{formatDate(customer.legal_documents_accepted_at)}</p><p className="text-xs text-slate-400">v{customer.legal_documents_version}</p></div> : <Badge className="bg-amber-100 text-amber-800">Pendente</Badge>}</td><td className="p-3 text-right">{entitlement && <Button size="sm" variant="outline" disabled={updateLicense.isPending} onClick={() => updateLicense.mutate({ entitlementId: entitlement.id, ...edit })}><Save className="mr-1 h-4 w-4" />Salvar</Button>}</td></tr>;
       }))}
       {!data?.customers?.length && <tr><td colSpan="8" className="p-6 text-center text-slate-500">Nenhuma compra ou licença registrada.</td></tr>}
     </tbody></table></div>}</Card>

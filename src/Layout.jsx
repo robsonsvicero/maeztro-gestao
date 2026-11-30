@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { Capacitor } from "@capacitor/core";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { supabase } from "@/lib/supabaseClient";
@@ -49,6 +50,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+
+const isAndroidApp = Capacitor.getPlatform() === 'android';
 
 const navigationItems = [
   { title: "Dashboard", url: createPageUrl("Dashboard"), icon: LayoutDashboard, roles: ['owner'] },
@@ -159,7 +162,11 @@ export default function Layout({ children, currentPageName: _currentPageName }) 
     : null;
   const showExpiryAlert = accessType !== 'lifetime' && accessType && accessDaysRemaining !== null && accessDaysRemaining <= 4;
   const accessLabel = accessType === 'trial' ? 'Seu teste gratuito' : 'Sua assinatura';
-  const accessAction = accessType === 'trial' ? 'Assine o MAEZTRO Gestão para continuar acessando após esse período.' : 'Renove sua assinatura para não perder o acesso.';
+  const accessAction = isAndroidApp
+    ? 'Verifique o acesso vinculado à sua conta.'
+    : accessType === 'trial'
+      ? 'Assine o MAEZTRO Gestão para continuar acessando após esse período.'
+      : 'Renove sua assinatura para não perder o acesso.';
   const navigationRole = isAdmin ? 'owner' : workspaceRole;
   const primaryNavItems = navigationRole === 'finance'
     ? [

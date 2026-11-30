@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { supabase } from '@/lib/supabaseClient';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Eye, EyeOff } from 'lucide-react';
+
+const isAndroidApp = Capacitor.getPlatform() === 'android';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -23,10 +26,14 @@ export default function Login() {
       return 'E-mail não identificado na conta.';
     }
     if (reason === 'canceled') {
-      return 'Sua assinatura foi cancelada. Caso deseje reativar seu acesso, entre em contato com o suporte ou adquira um novo plano.';
+      return isAndroidApp
+        ? 'O acesso desta conta está cancelado. Se você acredita que é um engano, entre em contato com o suporte.'
+        : 'Sua assinatura foi cancelada. Caso deseje reativar seu acesso, entre em contato com o suporte ou adquira um novo plano.';
     }
     if (reason === 'expired') {
-      return 'Sua licença ou período de teste expirou. Renove sua assinatura para continuar acessando o sistema.';
+      return isAndroidApp
+        ? 'O acesso desta conta expirou. Se você já renovou, entre novamente com o e-mail usado na assinatura.'
+        : 'Sua licença ou período de teste expirou. Renove sua assinatura para continuar acessando o sistema.';
     }
     if (reason === 'suspended') {
       return 'Seu acesso está temporariamente suspenso. Por favor, entre em contato com o suporte.';
