@@ -7,8 +7,8 @@ import {
   isStudioMember,
 } from '../src/modules/shared/accessControl.js';
 
-test('studio members cannot access automations but can access settings', () => {
-  assert.equal(canAccessPage('Automations', 'teacher'), false);
+test('teachers can access their notice inbox but not finance automations', () => {
+  assert.equal(canAccessPage('Automations', 'teacher'), true);
   assert.equal(canAccessPage('Automations', 'finance'), false);
   assert.equal(canAccessPage('Settings', 'teacher'), true);
   assert.equal(canAccessPage('Settings', 'finance'), true);

@@ -7,6 +7,7 @@ import { appSettingsService } from "@/modules/settings/services/settingsService"
 import {
   LayoutDashboard,
   Wallet,
+  Bell,
   Users,
   LogOut,
   Music,
@@ -54,6 +55,7 @@ const navigationItems = [
   { title: "Agenda", url: createPageUrl("Schedule"), icon: Calendar, roles: ['owner', 'teacher'] },
   { title: "Agendamento Auto", url: createPageUrl("AutoSchedule"), icon: Sparkles, roles: ['owner', 'teacher'] },
   { title: "Automações", url: createPageUrl("Automations"), icon: Workflow, roles: ['owner'] },
+  { title: "Avisos", url: createPageUrl("Automations"), icon: Bell, roles: ['teacher'] },
   { title: "CRM", url: createPageUrl("CRM"), icon: ContactRound, roles: ['owner'] },
   { title: "Finanças", url: createPageUrl("Finances"), icon: Wallet, roles: ['owner', 'finance'] },
   { title: "Alunos", url: createPageUrl("Students"), icon: Users, roles: ['owner', 'teacher'] },
@@ -186,7 +188,9 @@ export default function Layout({ children, currentPageName: _currentPageName }) 
       : []),
     ...(navigationRole === 'owner'
       ? [{ title: "Automações", url: createPageUrl("Automations"), icon: Workflow }]
-      : []),
+      : navigationRole === 'teacher'
+        ? [{ title: "Avisos", url: createPageUrl("Automations"), icon: Bell }]
+        : []),
     ...(navigationRole === 'owner'
       ? [{ title: "Recibos", url: createPageUrl("Receipts"), icon: ReceiptIcon }]
       : []),

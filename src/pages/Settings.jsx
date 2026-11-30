@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { useAuth } from "@/lib/AuthContext";
 import { isStudioMember } from "@/modules/shared/accessControl";
 import AvailabilityEditor from "@/components/availability/AvailabilityEditor";
+import PushNotificationSettings from "@/components/notifications/PushNotificationSettings";
 import { profileService } from "@/modules/auth/services/profileService";
 import { availabilityService } from "@/modules/availability/services/availabilityService";
 import { appSettingsService } from "@/modules/settings/services/settingsService";
@@ -356,6 +357,7 @@ export default function Settings() {
       </div>
 
       <div className="space-y-6">
+        <PushNotificationSettings />
 
         {/* Informações Gerais */}
         {isStudioTeacher && (

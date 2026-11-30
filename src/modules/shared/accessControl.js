@@ -7,7 +7,7 @@ export const pageRoles = {
   Settings: ['owner', 'teacher', 'finance'],
   Schedule: ['owner', 'teacher'],
   AutoSchedule: ['owner', 'teacher'],
-  Automations: ['owner'],
+  Automations: ['owner', 'teacher'],
   CRM: ['owner'],
   Budget: ['owner'],
   Outros: ['owner'],

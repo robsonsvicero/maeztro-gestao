@@ -43,9 +43,13 @@ Para recuperação de senha, confirme que o provedor SMTP está configurado no S
 
 ## Workspaces e equipe
 
-As migrations `supabase/workspaces.sql` e `supabase/automations.sql` ainda precisam ser revisadas e aplicadas no Supabase. Não publique o frontend nem as Edge Functions destas fases antes delas.
+Antes desta implantação, confirme no projeto Supabase de destino que `supabase/workspaces.sql` e `supabase/automations.sql` já foram aplicadas. Não as reaplique sem conferir o estado do banco; a implantação de push usa uma migration incremental própria.
 
 Ordem de implantação:
+
+Esta lista também documenta um primeiro provisionamento. Para a implantação de
+push em um projeto já existente, confirme os pré-requisitos e não repita os
+scripts das etapas anteriores; aplique somente a nova migration incremental.
 
 1. Confirme que `supabase/user_data_rls.sql` e o schema de entitlements (`supabase/google_play_billing_schema.sql`) já foram aplicados. Não reaplique migrations existentes sem revisar o estado atual do banco.
 2. Faça backup e valide `supabase/workspaces.sql` primeiro em um ambiente de teste; ela cria o workspace padrão, atribui os registros existentes e substitui políticas RLS. Tabelas opcionais ausentes são ignoradas, não criadas; se precisar do recurso correspondente (por exemplo, Orçamento), aplique também o schema dessa tabela.
@@ -54,7 +58,8 @@ Ordem de implantação:
 5. Execute novamente `supabase/maintain_future_lessons.sql` para que a rotina agendada inclua o workspace, o professor e a presença pendente nas aulas criadas.
 6. Revise e aplique `supabase/crm.sql`. Ela exige as colunas da tabela `public.student` usadas pela conversão e interrompe a execução se encontrar uma incompatibilidade.
 7. Revise e aplique `supabase/intelligence.sql` para adicionar a data prevista de encerramento ao cadastro de alunos.
-8. Publique as Edge Functions pelo terminal:
+8. Depois de confirmar que `automations.sql` já está aplicada, revise e aplique `supabase/push_notifications.sql`. Ela adiciona inscrições individuais por aparelho, preferências de privacidade, fila de entrega deduplicada e políticas RLS; não altera nem reaplica o schema de automações. A fila é criada após gravar o aviso interno, então uma falha de push não reverte a notificação da central.
+9. Publique as Edge Functions pelo terminal:
 
    - Abra o terminal do VS Code na raiz do repositório: a pasta que contém este `README.md` e a pasta `supabase/`. Não é necessário entrar em `supabase/functions/` nem em cada pasta da função.
    - Instale a [Supabase CLI](https://supabase.com/docs/guides/cli) se ainda não estiver instalada e autentique-se:
@@ -70,16 +75,24 @@ Ordem de implantação:
      ```
 
      Faça o vínculo uma vez por cópia local do repositório. Antes de publicar, confirme que o Project ID é do ambiente desejado (produção ou teste).
-   - Ainda na raiz, publique as três funções:
+   - Ainda na raiz, publique as funções necessárias:
 
      ```bash
      supabase functions deploy activate-access --no-verify-jwt
      supabase functions deploy sync-recurrence --no-verify-jwt
      supabase functions deploy run-automations --no-verify-jwt
+     supabase functions deploy send-automation-push
      ```
 
-     Os nomes são `activate-access` (não `active-access`), `sync-recurrence` e `run-automations`. Esses comandos enviam para o projeto vinculado o código que já está nas respectivas pastas em `supabase/functions/`; não é preciso fazer uma alteração no código para publicá-las pela primeira vez. Execute novamente o comando da função quando quiser publicar uma versão local atualizada. O workflow do GitHub apenas chama a `sync-recurrence` que já está publicada; não faz deploy. Depois, publique o frontend pelo processo de deploy do aplicativo.
-9. Configure e agende `run-automations`:
+     `send-automation-push` mantém a verificação JWT ativa e só aceita chamadas internas autenticadas com a chave de serviço; nunca a publique com `--no-verify-jwt`. Depois, publique o frontend pelo processo de deploy do aplicativo.
+10. Configure os provedores de push:
+
+   - Gere um par VAPID com `npx web-push generate-vapid-keys`. Configure `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT` nos secrets da Edge Function; mantenha a chave privada exclusivamente no Supabase. Configure também `VITE_WEB_PUSH_PUBLIC_KEY` com a chave pública no ambiente de build do frontend.
+   - Para Android, crie no Firebase um app com o identificador `com.maeztrogestao.app`, habilite Firebase Cloud Messaging e baixe `google-services.json` para `android/app/`. O arquivo está no `.gitignore` e não deve ser commitado.
+   - Salve o conteúdo da chave JSON de uma conta de serviço Firebase no secret `FIREBASE_SERVICE_ACCOUNT_JSON` do Supabase. A conta precisa poder enviar mensagens FCM. Não coloque essa credencial no app, `.env.local`, repositório, logs ou variáveis `VITE_*`.
+   - Em iPhone, use o site instalado pela Tela de Início. Este repositório não contém app iOS nativo nem configuração APNs.
+   - Sem as chaves de provedor configuradas, o aviso continua na central interna, mas não será entregue como push.
+11. Configure e agende `run-automations`:
 
    - Antes de tudo, em **Edge Functions > Secrets** no Dashboard do mesmo projeto, crie `AUTOMATION_CRON_SECRET` com um valor aleatório forte. Não coloque esse valor em arquivo do repositório, `.env.local` ou GitHub.
    - No **Database > Vault** do mesmo projeto, crie os secrets `project_url` (com a URL do projeto, por exemplo `https://SEU_PROJECT_ID.supabase.co`) e `automation_cron_secret` (com exatamente o mesmo valor configurado para `AUTOMATION_CRON_SECRET`). Não crie duplicatas se esses nomes já existirem. A função rejeita chamadas cujo token `Bearer` não corresponda ao secret.
@@ -90,16 +103,16 @@ Ordem de implantação:
      create extension if not exists pg_net with schema extensions;
      ```
 
-   - Ainda no SQL Editor, execute o SQL abaixo. Ele remove um agendamento anterior com o mesmo nome e cria um job para executar no minuto zero de cada hora (UTC). Confirme que está no projeto certo antes de executar:
+   - Ainda no SQL Editor, execute o SQL abaixo. Ele substitui o job anterior e verifica as automações a cada cinco minutos (UTC), reduzindo a espera normal por um aviso novo. Como a avaliação percorre workspaces e dados, acompanhe `duration_ms` na resposta e `cron.job_run_details`; cinco minutos só são sustentáveis se a execução concluir antes da próxima chamada. Se houver sobreposição, erros ou custo excessivo, reduza a frequência ou separe as regras urgentes antes de manter esse intervalo.
 
      ```sql
      select cron.unschedule(jobid)
      from cron.job
-     where jobname = 'run-automations-hourly';
+     where jobname in ('run-automations-hourly', 'run-automations-every-five-minutes');
 
      select cron.schedule(
-       'run-automations-hourly',
-       '0 * * * *',
+       'run-automations-every-five-minutes',
+       '*/5 * * * *',
        $$
        select net.http_post(
          url := (
@@ -127,12 +140,12 @@ Ordem de implantação:
      ```sql
      select jobid, schedule, active
      from cron.job
-     where jobname = 'run-automations-hourly';
+     where jobname = 'run-automations-every-five-minutes';
      ```
 
      Para conferir as execuções, consulte `cron.job_run_details` no Dashboard. O `timeout_milliseconds` limita a requisição HTTP a 30 segundos. Não use uma chave de usuário no agendamento.
 
-As automações desta fase geram somente avisos internos no painel; não enviam e-mail, WhatsApp ou mensagens aos alunos. O horário semanal padrão é segunda-feira às 8h de São Paulo. Regras sem dados necessários (por exemplo, ocupação sem horários cadastrados) ficam bloqueadas com o motivo registrado no histórico.
+As automações desta fase geram avisos na central interna e, quando a pessoa habilita o aparelho, podem enviar push. O texto padrão é “Maeztro — Você tem um novo aviso”; a opção de privacidade permite apenas identificadores seguros, sem valores ou datas. Preferências de automação por regra continuam sendo respeitadas. Push não envia e-mail, WhatsApp ou mensagens aos alunos. O horário semanal padrão é segunda-feira às 8h de São Paulo. Regras sem dados necessários (por exemplo, ocupação sem horários cadastrados) ficam bloqueadas com o motivo registrado no histórico.
 
 O CRM é privado ao proprietário. A migration `supabase/crm.sql` adiciona o funil de interessados, contatos, aulas experimentais, conversão com conferência de telefone e lembretes internos de follow-up. Professores designados veem na agenda apenas o horário e o rótulo “Aula experimental”.
 

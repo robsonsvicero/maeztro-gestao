@@ -43,6 +43,7 @@ export default function Login() {
       navigate(`/workspace-invite?token=${encodeURIComponent(inviteToken)}`, { replace: true });
       return;
     }
+    const nextPage = searchParams.get('next') === '/Automations' ? '/Automations' : '/';
 
     const { data: access, error: accessError } = await supabase.functions.invoke('activate-access', {
       headers: {
@@ -73,7 +74,7 @@ export default function Login() {
       return;
     }
 
-    navigate('/', { replace: true });
+    navigate(nextPage, { replace: true });
   };
 
   // Lê mensagem de bloqueio da URL (ex: /login?blocked=...) e limpa o parâmetro

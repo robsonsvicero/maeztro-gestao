@@ -246,7 +246,8 @@ function EventsList({ events, isLoading, onMarkRead, onMarkAllRead, isUpdating }
 }
 
 export default function Automations() {
-  const { activeWorkspaceId, accountType, userId } = useAuth();
+  const { activeWorkspaceId, accountType, userId, workspaceRole, isAdmin } = useAuth();
+  const canManageAutomations = isAdmin || workspaceRole === 'owner';
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState('rules');
   const rulesKey = ['automationRules', activeWorkspaceId];
@@ -254,37 +255,37 @@ export default function Automations() {
   const rulesQuery = useQuery({
     queryKey: rulesKey,
     queryFn: () => automationService.listRules(),
-    enabled: Boolean(activeWorkspaceId),
+    enabled: canManageAutomations && Boolean(activeWorkspaceId),
   });
   const preferencesQuery = useQuery({
     queryKey: ['automationPreferences', activeWorkspaceId, userId],
     queryFn: () => automationService.listPreferences(userId),
-    enabled: Boolean(activeWorkspaceId && userId),
+    enabled: canManageAutomations && Boolean(activeWorkspaceId && userId),
   });
   const eventsQuery = useQuery({
-    queryKey: ['automationEvents', activeWorkspaceId],
+    queryKey: ['automationEvents', activeWorkspaceId, userId],
     queryFn: () => automationService.listEvents(),
     enabled: Boolean(activeWorkspaceId),
   });
   const logsQuery = useQuery({
     queryKey: ['automationLogs', activeWorkspaceId],
     queryFn: () => automationService.listLogs(),
-    enabled: Boolean(activeWorkspaceId),
+    enabled: canManageAutomations && Boolean(activeWorkspaceId),
   });
   const jobsQuery = useQuery({
     queryKey: ['automationJobs', activeWorkspaceId],
     queryFn: () => automationService.listJobs(),
-    enabled: Boolean(activeWorkspaceId),
+    enabled: canManageAutomations && Boolean(activeWorkspaceId),
   });
   const teachersQuery = useQuery({
     queryKey: ['workspaceTeachers', activeWorkspaceId],
     queryFn: () => automationService.listAssignableMembers(),
-    enabled: Boolean(activeWorkspaceId && accountType === 'studio'),
+    enabled: canManageAutomations && Boolean(activeWorkspaceId && accountType === 'studio'),
   });
   const teacherAvailabilityQuery = useQuery({
     queryKey: ['teacherAvailability', activeWorkspaceId],
     queryFn: () => availabilityService.listTeachers(activeWorkspaceId),
-    enabled: Boolean(activeWorkspaceId && accountType === 'studio'),
+    enabled: canManageAutomations && Boolean(activeWorkspaceId && accountType === 'studio'),
   });
 
   const refreshAutomationData = () => {
@@ -333,6 +334,36 @@ export default function Automations() {
   const pageError = rulesQuery.error || preferencesQuery.error || eventsQuery.error
     || logsQuery.error || jobsQuery.error || teachersQuery.error || teacherAvailabilityQuery.error;
 
+  if (!canManageAutomations) {
+    return (
+      <main className="space-y-6 p-4 md:p-8">
+        <header className="space-y-2">
+          <h1 className="flex items-center gap-3 text-3xl font-bold text-slate-900 dark:text-slate-100">
+            <Bell className="h-8 w-8 text-[#094C7E]" />
+            Avisos
+          </h1>
+          <p className="max-w-3xl text-sm text-muted-foreground">
+            Consulte os avisos enviados para sua conta. As regras e configurações das automações continuam disponíveis apenas para o proprietário.
+          </p>
+        </header>
+        {pageError && (
+          <Card className="border-red-300">
+            <CardContent className="p-4 text-sm text-red-700">
+              Não foi possível carregar os avisos: {pageError.message}
+            </CardContent>
+          </Card>
+        )}
+        <EventsList
+          events={eventsQuery.data || []}
+          isLoading={eventsQuery.isLoading}
+          isUpdating={markReadMutation.isPending || markAllReadMutation.isPending}
+          onMarkRead={(eventId) => markReadMutation.mutate(eventId)}
+          onMarkAllRead={() => markAllReadMutation.mutate()}
+        />
+      </main>
+    );
+  }
+
   return (
     <main className="space-y-6 p-4 md:p-8">
       <header className="space-y-2">
@@ -342,7 +373,7 @@ export default function Automations() {
         </h1>
         <p className="max-w-3xl text-sm text-muted-foreground">
           Configure os alertas internos do workspace, acompanhe os avisos e consulte o motivo de ações ignoradas ou bloqueadas.
-          Nesta fase, as automações não enviam mensagens a alunos nem por e-mail ou WhatsApp.
+          Usuários com notificações ativadas também podem receber push; nenhuma mensagem é enviada a alunos por e-mail ou WhatsApp.
         </p>
       </header>
 

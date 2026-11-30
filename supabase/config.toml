@@ -22,5 +22,8 @@ verify_jwt = true
 [functions.run-automations]
 verify_jwt = false
 
+[functions.send-automation-push]
+verify_jwt = true
+
 [functions.sync-recurrence]
 verify_jwt = false

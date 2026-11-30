@@ -2,6 +2,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { AUTOMATION_TIME_ZONE, evaluateAutomationRule, getLocalDateParts } from '../_shared/automationLogic.js';
 
+type AdminClient = ReturnType<typeof createClient<any>>;
+
 const headers = {
   'content-type': 'application/json; charset=utf-8',
   'access-control-allow-origin': '*',
@@ -18,8 +20,12 @@ const isMissingRelation = (error: { code?: string; status?: number }) => (
   || error.status === 404
 );
 
+const isRecord = (value: unknown): value is Record<string, unknown> => (
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+);
+
 async function listWorkspaceRows(
-  admin: ReturnType<typeof createClient>,
+  admin: AdminClient,
   tableName: string,
   select: string,
   workspaceId: string,
@@ -38,14 +44,23 @@ async function listWorkspaceRows(
       }
       throw new Error(`Falha ao consultar public.${tableName}: ${error.message}`);
     }
-    rows.push(...(data || []));
-    if ((data || []).length < pageSize) break;
+    if (!Array.isArray(data)) {
+      throw new Error(`A consulta a public.${tableName} retornou um formato inesperado.`);
+    }
+    const resultRows = data as unknown[];
+    for (const row of resultRows) {
+      if (!isRecord(row)) {
+        throw new Error(`A consulta a public.${tableName} retornou um formato inesperado.`);
+      }
+      rows.push(row);
+    }
+    if (resultRows.length < pageSize) break;
   }
   return { rows, unavailable: null };
 }
 
 async function recordLog(
-  admin: ReturnType<typeof createClient>,
+  admin: AdminClient,
   workspaceId: string,
   ruleKey: string,
   dedupeKey: string,
@@ -65,7 +80,7 @@ async function recordLog(
 }
 
 async function updateRuleState(
-  admin: ReturnType<typeof createClient>,
+  admin: AdminClient,
   ruleId: string,
   result: string,
   message: string,
@@ -79,7 +94,7 @@ async function updateRuleState(
 }
 
 async function enqueueCandidate(
-  admin: ReturnType<typeof createClient>,
+  admin: AdminClient,
   workspaceId: string,
   candidate: Record<string, unknown>,
   members: Record<string, unknown>[],
@@ -168,7 +183,7 @@ async function enqueueCandidate(
   return enabledUsers.length;
 }
 
-async function loadWorkspaceContext(admin: ReturnType<typeof createClient>, workspaceId: string) {
+async function loadWorkspaceContext(admin: AdminClient, workspaceId: string) {
   const [
     studentsResult,
     lessonsResult,
@@ -240,7 +255,30 @@ async function loadWorkspaceContext(admin: ReturnType<typeof createClient>, work
   };
 }
 
-async function processJobs(admin: ReturnType<typeof createClient>, runId: string) {
+async function enqueuePushDeliveries(
+  admin: AdminClient,
+  eventId: string,
+  userId: string,
+) {
+  const { data: subscriptions, error: subscriptionsError } = await admin.from('push_subscriptions')
+    .select('id')
+    .eq('user_id', userId)
+    .eq('enabled', true);
+  if (subscriptionsError) throw new Error('Falha ao carregar inscrições de push.');
+  if (!subscriptions?.length) return;
+
+  const deliveries = subscriptions.map((subscription) => ({
+    event_id: eventId,
+    subscription_id: subscription.id,
+  }));
+  const { error } = await admin.from('push_deliveries').upsert(deliveries, {
+    onConflict: 'event_id,subscription_id',
+    ignoreDuplicates: true,
+  });
+  if (error) throw new Error('Falha ao enfileirar entrega de push.');
+}
+
+async function processJobs(admin: AdminClient, runId: string) {
   const { data: jobs, error: claimError } = await admin.rpc('claim_automation_jobs', { batch_size: 100 });
   if (claimError) throw new Error(`Falha ao reivindicar jobs: ${claimError.message}`);
 
@@ -249,7 +287,7 @@ async function processJobs(admin: ReturnType<typeof createClient>, runId: string
   for (const job of jobs || []) {
     try {
       const payload = job.payload || {};
-      const { error: eventError } = await admin.from('automation_events').upsert({
+      const { data: createdEvents, error: eventError } = await admin.from('automation_events').upsert({
         workspace_id: job.workspace_id,
         user_id: job.user_id,
         rule_key: job.rule_key,
@@ -260,8 +298,16 @@ async function processJobs(admin: ReturnType<typeof createClient>, runId: string
         entity_type: payload.entity_type || null,
         entity_id: payload.entity_id || null,
         details: payload.details || {},
-      }, { onConflict: 'workspace_id,user_id,dedupe_key', ignoreDuplicates: true });
+      }, { onConflict: 'workspace_id,user_id,dedupe_key', ignoreDuplicates: true })
+        .select('id,user_id');
       if (eventError) throw eventError;
+      if (createdEvents?.length) {
+        try {
+          await enqueuePushDeliveries(admin, createdEvents[0].id, createdEvents[0].user_id);
+        } catch {
+          console.warn('Push queueing failed; internal automation event was retained.');
+        }
+      }
 
       const { error: updateError } = await admin.from('automation_jobs')
         .update({ status: 'completed', last_error: null, updated_at: new Date().toISOString() })
@@ -327,6 +373,7 @@ Deno.serve(async (request: Request) => {
 
   const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false } });
   const runId = crypto.randomUUID();
+  const startedAt = Date.now();
 
   try {
     const { data: rules, error: rulesError } = await admin.from('automation_rules')
@@ -448,15 +495,33 @@ Deno.serve(async (request: Request) => {
     }
 
     const jobSummary = await processJobs(admin, runId);
+    let pushSummary: Record<string, unknown> = { sent: 0, failed: 0 };
+    try {
+      const { data: pushResult, error: pushError } = await admin.functions.invoke('send-automation-push', {
+        body: {},
+      });
+      if (pushError) {
+        console.warn('Push delivery deferred; internal automation events were retained.');
+        pushSummary = { deferred: true };
+      } else {
+        pushSummary = pushResult || pushSummary;
+      }
+    } catch {
+      console.warn('Push delivery deferred; internal automation events were retained.');
+      pushSummary = { deferred: true };
+    }
+
     return reply(200, {
       success: true,
       run_id: runId,
+      duration_ms: Date.now() - startedAt,
       workspaces: workspaceIds.length,
       queued,
       skipped,
       blocked,
       failed_rules: failedRules,
       jobs: jobSummary,
+      push: pushSummary,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

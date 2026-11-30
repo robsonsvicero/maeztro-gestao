@@ -8,6 +8,9 @@ pnpm-debug.log*
 lerna-debug.log*
 
 .env.local
+android/app/google-services.json
+*.keystore
+*.jks
 
 node_modules
 dist

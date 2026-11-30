@@ -103,7 +103,7 @@ confirmar sua grade individual.
 
 Agendamentos de estúdio devem caber tanto no horário do espaço quanto no horário
 do professor selecionado. O acesso às Automações continua exclusivo do
-proprietário.
+proprietário; professores consultam apenas os próprios avisos.
 
 O CRM é privado ao proprietário. Professores designados veem na agenda somente
 o horário e o rótulo “Aula experimental”. Após aplicar a migration, publique a
@@ -142,3 +142,18 @@ supabase functions deploy admin-licenses --no-verify-jwt
 
 Ela exige `profiles.role = 'admin'` no servidor e permite consultar licenças e
 eventos, além de liberar ou revogar manualmente uma licença.
+
+## Notificações push
+
+Confirme que `workspaces.sql` e `automations.sql` já estão aplicadas antes de
+executar `push_notifications.sql`. Essa migration incremental armazena as
+inscrições por aparelho com RLS por `auth.uid()`, guarda a opção de privacidade
+por usuário e cria uma fila deduplicada somente depois que um evento novo foi
+gravado. Uma falha de push não reverte o aviso da central interna.
+
+Publique `run-automations` e `send-automation-push`. Configure os secrets
+`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT` para Web Push e
+`FIREBASE_SERVICE_ACCOUNT_JSON` para Firebase Cloud Messaging; nunca inclua as
+chaves privadas ou a conta de serviço no frontend. O navegador recebe somente
+a chave pública VAPID. Consulte o `README.md` da raiz para configurar o PWA,
+Android, o intervalo de cinco minutos e as verificações de carga.
