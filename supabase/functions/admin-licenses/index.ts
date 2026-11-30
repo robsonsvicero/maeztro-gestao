@@ -122,6 +122,23 @@ Deno.serve(async (request) => {
     });
   }
 
+  if (body.action === 'delete_internal_license') {
+    if (!body.entitlementId) return reply(400, { error: 'Licença obrigatória.' });
+
+    const { data: deletedEntitlement, error: deleteError } = await admin
+      .from('entitlements')
+      .delete()
+      .eq('id', body.entitlementId)
+      .eq('provider', 'internal')
+      .eq('access_type', 'lifetime')
+      .select('id')
+      .maybeSingle();
+    if (deleteError) return reply(500, { error: 'Não foi possível excluir a licença.' });
+    if (!deletedEntitlement) return reply(404, { error: 'Licença interna vitalícia não encontrada.' });
+
+    return reply(200, { ok: true, deleted_entitlement_id: deletedEntitlement.id });
+  }
+
   if (body.action === 'update_license' || body.action === 'revoke' || body.action === 'activate') {
     if (!body.entitlementId) return reply(400, { error: 'License id is required' });
     const status = body.action === 'revoke' ? 'revoked' : body.action === 'activate' ? 'active' : body.status;
